@@ -1,0 +1,35 @@
+{
+  "name": "@fomartc/web",
+  "version": "1.0.0",
+  "description": "SDK web FomaRTC : appels audio et vidéo, groupes, partage d'écran et messages, conçu pour les réseaux mobiles instables.",
+  "license": "MIT",
+  "author": "FomaDev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fomartc/fomartc-web.git"
+  },
+  "keywords": ["webrtc", "video-call", "sfu", "screen-share", "fomartc"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "prepare": "tsc",
+    "test": "tsc && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
