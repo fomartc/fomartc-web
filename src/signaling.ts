@@ -3,7 +3,7 @@ import { withTimeout } from './session.js';
 type Payload = Record<string, unknown>;
 type PhoenixMessage = [string | null, string | null, string, string, Payload];
 
-/** Deux battements sans réponse = connexion morte, détectée en 30 s au plus. */
+/** Two unanswered heartbeats = dead connection, detected within 30 s. */
 const HEARTBEAT_MS = 15_000;
 const CONNECT_TIMEOUT_MS = 15_000;
 const RECONNECT_BASE_MS = 1_000;
@@ -14,24 +14,24 @@ export interface SignalingOptions {
   roomId: string;
   participantId: string;
   token?: string;
-  /** Appelé avant chaque reconnexion ; renvoie le nouveau jeton. */
+  /** Called before each reconnection; returns the new token. */
   refresh?: () => Promise<string | undefined>;
   onJoined: () => void;
-  /** Connexion perdue : une nouvelle tentative est prévue. */
+  /** Connection lost: a new attempt is scheduled. */
   onLost: () => void;
-  /** Fin définitive : salon refusé, ou même identifiant connecté ailleurs. */
+  /** Final end: room access denied, or same identifier connected elsewhere. */
   onClosed: (reason: string) => void;
   onEvent: (event: string, payload: Payload) => void;
 }
 
-/** Salon Phoenix (WebSocket, sérialiseur v2) avec reconnexion automatique. */
+/** Phoenix room (WebSocket, v2 serializer) with automatic reconnection. */
 export class Signaling {
   private ws: WebSocket | null = null;
   private joined = false;
   private stopped = false;
   private ref = 0;
   private attempts = 0;
-  /** Numéro de l'essai en cours : seul le plus récent compte. */
+  /** Number of the current attempt: only the latest one counts. */
   private attemptId = 0;
   private awaitingPong = false;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -39,7 +39,7 @@ export class Signaling {
 
   constructor(private readonly options: SignalingOptions) {}
 
-  /** Première connexion ; échoue si le serveur est injoignable ou refuse le jeton. */
+  /** First connection; fails if the server is unreachable or rejects the token. */
   connect(): Promise<void> {
     return this.open();
   }
@@ -56,12 +56,12 @@ export class Signaling {
     if (this.joined) this.write(`room:${this.options.roomId}`, event, payload, '1');
   }
 
-  /** L'appel fonctionne : la prochaine coupure repart avec un délai court. */
+  /** The call works: the next outage starts again with a short delay. */
   healthy(): void {
     this.attempts = 0;
   }
 
-  /** Repart d'une nouvelle connexion, avec un jeton frais. */
+  /** Starts over with a new connection and a fresh token. */
   reconnect(immediately = false): void {
     if (this.stopped) return;
     this.drop();
@@ -71,7 +71,7 @@ export class Signaling {
     }
     if (this.retry) return;
     this.options.onLost();
-    // Délai croissant avec aléa, pour ne pas saturer le serveur après une coupure générale.
+    // Growing delay with jitter, to avoid flooding the server after a general outage.
     const base = Math.min(RECONNECT_BASE_MS * 2 ** this.attempts, RECONNECT_MAX_MS);
     this.attempts += 1;
     this.retry = setTimeout(
@@ -119,10 +119,10 @@ export class Signaling {
       };
       ws.onclose = () => {
         clearTimeout(timer);
-        // Abandonné volontairement : rien à signaler.
+        // Dropped on purpose: nothing to report.
         if (this.ws !== ws) return resolve();
         if (opened) this.reconnect();
-        else reject(new Error('Connexion à la signalisation impossible (jeton refusé ?)'));
+        else reject(new Error('Could not connect to signaling (token rejected?)'));
       };
       ws.onmessage = ({ data }) => {
         if (this.ws !== ws) return;
@@ -150,7 +150,7 @@ export class Signaling {
         this.end(reason);
       }
     } else if (event === 'phx_close') {
-      // Reprendre la place ferait se battre deux onglets sans fin.
+      // Taking the place back would make two tabs fight forever.
       this.end('replaced');
     } else if (event === 'phx_error') {
       this.reconnect();
@@ -182,7 +182,7 @@ export class Signaling {
     }, HEARTBEAT_MS);
   }
 
-  /** Sans attendre la fermeture, qui peut durer sur un lien mort. */
+  /** Without waiting for the close, which can take a while on a dead link. */
   private drop(): void {
     clearInterval(this.heartbeat);
     const ws = this.ws;

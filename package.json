@@ -1,7 +1,7 @@
 {
   "name": "@fomartc/web",
   "version": "1.0.0",
-  "description": "SDK web FomaRTC : appels audio et vidéo, groupes, partage d'écran et messages, conçu pour les réseaux mobiles instables.",
+  "description": "FomaRTC web SDK: audio and video calls, group calls, screen sharing and messages, built for unstable mobile networks.",
   "license": "MIT",
   "author": "FomaDev",
   "repository": {

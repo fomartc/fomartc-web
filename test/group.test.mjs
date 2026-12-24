@@ -136,7 +136,7 @@ async function join(config = {}) {
 const names = (log) => log.map(([name]) => name);
 const info = (over) => ({ track_id: 'bob:1', participant_id: 'bob', kind: 'video', source: 'camera', mid: '0', muted: false, ...over });
 
-test('rejoint, puis publie micro et caméra', async () => {
+test('joins, then publishes microphone and camera', async () => {
   const { ws, publisher, log } = await join();
   assert.equal(ws.url.searchParams.get('token'), 't1');
   assert.equal(ws.events('sfu_join').length, 1);
@@ -148,13 +148,13 @@ test('rejoint, puis publie micro et caméra', async () => {
   assert.deepEqual(log.filter(([n]) => n === 'state').map((l) => l[1]), ['connecting', 'connected']);
 });
 
-test('ne capture que les médias autorisés', async () => {
+test('captures only the allowed media', async () => {
   const { ws } = await join({ media: 'audio_only' });
   assert.equal(captured.video, false);
   assert.deepEqual(ws.events('sfu_offer')[0].tracks.map((t) => t.source), ['microphone']);
 });
 
-test('sans publication, la connexion d’envoi existe quand même (messages)', async () => {
+test('without publishing, the sending connection still exists (messages)', async () => {
   const { ws, publisher, client } = await join({ publish: false });
   assert.equal(captured, null);
   assert.deepEqual(ws.events('sfu_offer')[0].tracks, []);
@@ -163,7 +163,7 @@ test('sans publication, la connexion d’envoi existe quand même (messages)', a
   assert.throws(() => client.sendMessage('chat', 'é'.repeat(9000)));
 });
 
-test('une seule offre à la fois', async () => {
+test('one offer at a time', async () => {
   const { ws, client } = await join();
   await client.startScreenShare();
   await settle();
@@ -174,7 +174,7 @@ test('une seule offre à la fois', async () => {
   assert.deepEqual(offers[1].tracks.at(-1), { mid: '3', source: 'screen' });
 });
 
-test('un second partage d’écran réutilise la même ligne', async () => {
+test('a second screen share reuses the same line', async () => {
   const { ws, client, publisher } = await join();
   await ws.push('sfu_answer', { sdp: 'a' });
   await client.startScreenShare();
@@ -188,7 +188,7 @@ test('un second partage d’écran réutilise la même ligne', async () => {
   assert.ok(publisher.transceivers[2].sender.track);
 });
 
-test('les pistes distantes suivent la liste du serveur', async () => {
+test('remote tracks follow the server list', async () => {
   const { ws, subscriber, log } = await join();
   subscriber.addTransceiver(null, {}).mid = '0';
   await ws.push('sfu_offer', { sdp: 'o', tracks: [info(), info({ track_id: 'bob:2', mid: null })] });
@@ -199,12 +199,12 @@ test('les pistes distantes suivent la liste du serveur', async () => {
   await ws.push('sfu_tracks', { tracks: [info({ muted: true })] });
   assert.deepEqual([log.at(-1)[0], log.at(-1)[1].muted], ['muted', true]);
 
-  // Même ligne, autre piste : l'ancienne disparaît avant que la nouvelle n'arrive.
+  // Same line, different track: the old one goes away before the new one arrives.
   await ws.push('sfu_tracks', { tracks: [info({ track_id: 'eve:1', participant_id: 'eve' })] });
   assert.deepEqual(names(log).slice(-3), ['removed', 'joined', 'added']);
 });
 
-test('couper le micro prévient le serveur, avant l’offre si besoin', async () => {
+test('muting the microphone notifies the server, before the offer if needed', async () => {
   const { ws, client, publisher } = await join();
   client.setMuted('microphone', true);
   assert.equal(publisher.transceivers[0].sender.track.enabled, false);
@@ -214,7 +214,7 @@ test('couper le micro prévient le serveur, avant l’offre si besoin', async ()
   assert.ok(order.lastIndexOf('sfu_track_state') < order.lastIndexOf('sfu_offer'));
 });
 
-test('SFU indisponible : nouvelle connexion avec un jeton frais, puis republication', async () => {
+test('SFU unavailable: new connection with a fresh token, then publishes again', async () => {
   let refreshed = 0;
   const { ws, log } = await join({ refreshSession: async () => ({ token: `t${++refreshed + 1}` }) });
   await ws.push('sfu_error', { reason: 'sfu_unavailable' });
@@ -226,12 +226,12 @@ test('SFU indisponible : nouvelle connexion avec un jeton frais, puis republicat
   await sockets[1].push('phx_reply', { status: 'ok', response: {} });
   await sockets[1].push('sfu_joined');
   assert.equal(sockets[1].events('sfu_offer')[0].tracks.length, 2);
-  // L'ancienne connexion ne compte plus.
+  // The old connection no longer counts.
   await ws.push('sfu_error', { reason: 'sfu_unavailable' });
   assert.equal(sockets.length, 2);
 });
 
-test('connexion morte : détectée par l’absence de réponse au battement', async () => {
+test('dead connection: detected by the missing heartbeat reply', async () => {
   await join();
   mock.timers.tick(15_000);
   mock.timers.tick(15_000);
@@ -240,7 +240,7 @@ test('connexion morte : détectée par l’absence de réponse au battement', as
   assert.ok(sockets.length >= 2);
 });
 
-test('salon plein ou identifiant repris ailleurs : fin sans nouvelle tentative', async () => {
+test('room full or identifier taken elsewhere: ends without retrying', async () => {
   for (const [event, payload, reason] of [
     ['sfu_error', { reason: 'room_full' }, 'room_full'],
     ['phx_close', {}, 'replaced'],
@@ -257,14 +257,14 @@ test('salon plein ou identifiant repris ailleurs : fin sans nouvelle tentative',
   }
 });
 
-test('média refusé : signalé, l’appel continue', async () => {
+test('media forbidden: reported, the call goes on', async () => {
   const { ws, log } = await join();
   await ws.push('sfu_error', { reason: 'media_forbidden', detail: 'screen' });
   assert.deepEqual(log.at(-1), ['error', 'media_forbidden']);
   assert.equal(sockets.length, 1);
 });
 
-test('présence : annonce, départ, et absents après une coupure', async () => {
+test('presence: announce, departure, and absentees after an outage', async () => {
   const { ws, log } = await join();
   await ws.push('peer_joined', { participant_id: 'bob' });
   assert.equal(ws.events('peer_announce').length, 1);
@@ -279,7 +279,7 @@ test('présence : annonce, départ, et absents après une coupure', async () => 
   assert.deepEqual(log.at(-1), ['left', 'eve']);
 });
 
-test('raccrocher libère tout', async () => {
+test('hanging up releases everything', async () => {
   const { ws, client, publisher, log } = await join();
   const { track: mic } = publisher.transceivers[0].sender;
   client.hangup();

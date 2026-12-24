@@ -15,28 +15,28 @@ export interface RemoteTrack {
   track: MediaStreamTrack;
 }
 
-/** `reason` est stable : voir la liste dans le README. */
+/** `reason` is stable: see the list in the README. */
 export interface GroupError extends Error {
   reason: string;
 }
 
 export interface GroupConfig {
-  /** URL WebSocket Phoenix, ex. wss://rtc.example.com/socket/websocket */
+  /** Phoenix WebSocket URL, e.g. wss://rtc.example.com/socket/websocket */
   signalingUrl: string;
   roomId: string;
   participantId: string;
-  /** `signaling_token` renvoyé par l'API. Il désigne aussi le serveur média : obligatoire ici. */
+  /** `signaling_token` returned by the API. It also names the media server: required here. */
   token: string;
   iceServers?: RTCIceServer[];
-  /** Appelé avant chaque reconnexion pour obtenir un jeton et des identifiants TURN frais. */
+  /** Called before each reconnection to get a fresh token and fresh TURN credentials. */
   refreshSession?: () => Promise<{ token?: string; iceServers?: RTCIceServer[] }>;
-  /** Médias à capturer : `media` de la réponse de l'API. */
+  /** Media to capture: `media` from the API response. */
   media?: MediaProfile;
-  /** `false` : assister à l'appel sans micro ni caméra. Défaut : true. */
+  /** `false`: attend the call without microphone or camera. Default: true. */
   publish?: boolean;
-  /** `low` : une seule vidéo 320×240 à 15 i/s. Défaut : `auto`. */
+  /** `low`: a single 320×240 video at 15 fps. Default: `auto`. */
   networkProfile?: NetworkProfile;
-  /** Débit maximal de la caméra (kbit/s). Défaut : 600. */
+  /** Maximum camera bitrate (kbit/s). Default: 600. */
   maxVideoBitrateKbps?: number;
   onLocalStream?: (stream: MediaStream) => void;
   onConnectionStateChange?: (state: ConnectionState) => void;
@@ -45,7 +45,7 @@ export interface GroupConfig {
   onTrackAdded?: (track: RemoteTrack) => void;
   onTrackRemoved?: (track: RemoteTrack) => void;
   onTrackMuted?: (track: RemoteTrack) => void;
-  /** Le serveur a changé la qualité reçue, selon le réseau. `paused` : vidéo coupée, son gardé. */
+  /** The server changed the received quality, based on the network. `paused`: video off, audio kept. */
   onTrackQuality?: (track: RemoteTrack, quality: TrackQuality) => void;
   onActiveSpeakers?: (participantIds: string[]) => void;
   onMessage?: (message: { from: string; topic: string; data: unknown }) => void;
@@ -62,15 +62,15 @@ interface TrackInfo {
   muted: boolean;
 }
 
-/** Une connexion au SFU ; remplacée en entier après une coupure. */
+/** One connection to the SFU; fully replaced after an outage. */
 interface Session {
   publisher: RTCPeerConnection;
   subscriber: RTCPeerConnection;
   channel: RTCDataChannel;
   sent: Map<TrackSource, RTCRtpTransceiver>;
-  /** Offre envoyée, réponse attendue. */
+  /** Offer sent, answer pending. */
   offering: boolean;
-  /** Une piste a été ajoutée pendant l'attente de la réponse. */
+  /** A track was added while waiting for the answer. */
   dirty: boolean;
   timers: Set<ReturnType<typeof setTimeout>>;
 }
@@ -80,16 +80,16 @@ const CONNECT_TIMEOUT_MS = 20_000;
 const DISCONNECT_GRACE_MS = 5_000;
 const PRESENCE_MS = 5_000;
 const MAX_MESSAGE_BYTES = 16 * 1024;
-/** Session perdue côté serveur : une nouvelle connexion la rétablit. */
+/** Session lost on the server side: a new connection restores it. */
 const RETRY = new Set(['sfu_unavailable', 'timeout', 'internal_error', 'not_joined']);
-/** Réessayer ne changerait rien : l'application décide. */
+/** Retrying would change nothing: the app decides. */
 const FATAL = new Set(['room_full', 'sfu_full', 'wrong_mode']);
 
 /**
- * Appel de groupe par le SFU : micro, caméra, partage d'écran et messages.
+ * Group call through the SFU: microphone, camera, screen sharing and messages.
  *
- * Toute coupure (réseau, serveur média, signalisation) suit le même chemin : nouveau jeton,
- * nouvelle connexion, puis republication des pistes locales.
+ * Every outage (network, media server, signaling) follows the same path: new token,
+ * new connection, then local tracks are published again.
  */
 export class FomaRtcGroupClient {
   private readonly signaling: Signaling;
@@ -102,7 +102,7 @@ export class FomaRtcGroupClient {
   private stopped = true;
   private networkType: string | undefined;
   private presence: ReturnType<typeof setTimeout> | undefined;
-  /** Les messages sont traités un par un, dans l'ordre d'arrivée. */
+  /** Messages are handled one at a time, in order of arrival. */
   private inbox: Promise<void> = Promise.resolve();
 
   constructor(private readonly config: GroupConfig) {
@@ -131,7 +131,7 @@ export class FomaRtcGroupClient {
     });
   }
 
-  /** Demande micro et caméra, puis rejoint le salon. Un client s'utilise pour un seul appel. */
+  /** Asks for microphone and camera, then joins the room. A client is used for a single call. */
   public async start(): Promise<void> {
     this.stopped = false;
     this.setState('connecting');
@@ -152,7 +152,7 @@ export class FomaRtcGroupClient {
     this.end();
   }
 
-  /** Coupe ou rétablit une piste locale ; les autres sont prévenus. */
+  /** Mutes or unmutes a local track; the others are notified. */
   public setMuted(source: TrackSource, muted: boolean): void {
     if (muted) this.muted.add(source);
     else this.muted.delete(source);
@@ -162,7 +162,7 @@ export class FomaRtcGroupClient {
     this.sendTrackState(source, muted ? 'muted' : 'active');
   }
 
-  /** À appeler depuis un clic. Échoue si l'utilisateur refuse. */
+  /** Call it from a click. Fails if the user declines. */
   public async startScreenShare(): Promise<MediaStream> {
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: 15, max: 30 } },
@@ -170,12 +170,12 @@ export class FomaRtcGroupClient {
     });
     if (this.stopped) {
       stream.getTracks().forEach((t) => t.stop());
-      throw new Error('Appel terminé');
+      throw new Error('Call ended');
     }
     this.stopSharing();
     const [video] = stream.getVideoTracks();
     const [audio] = stream.getAudioTracks();
-    // Texte lisible d'abord : sur un réseau faible, on perd des images plutôt que de la netteté.
+    // Readable text first: on a weak network, drop frames rather than sharpness.
     video.contentHint = 'detail';
     video.onended = () => this.stopScreenShare();
     this.muted.delete('screen');
@@ -190,25 +190,25 @@ export class FomaRtcGroupClient {
     if (this.stopSharing()) this.config.onScreenShareStopped?.();
   }
 
-  /** Qualité maximale souhaitée, ex. `low` pour une vignette, `off` pour une vidéo masquée. */
+  /** Maximum quality wanted, e.g. `low` for a thumbnail, `off` for a hidden video. */
   public setTrackQuality(trackId: string, quality: 'off' | 'low' | 'medium' | 'high'): void {
     this.signaling.send('sfu_subscribe', { track_id: trackId, quality });
   }
 
   /**
-   * Envoie un message à tous, ou à `to`. Renvoie false si la connexion n'est pas prête.
-   * Limites du serveur : 16 Kio par message, 50 messages par seconde.
+   * Sends a message to everyone, or to `to`. Returns false if the connection is not ready.
+   * Server limits: 16 KiB per message, 50 messages per second.
    */
   public sendMessage(topic: string, data: unknown, to?: string): boolean {
     const text = JSON.stringify({ topic, data, to });
-    if (new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES) throw new Error('Message trop long (16 Kio au plus)');
+    if (new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES) throw new Error('Message too long (16 KiB at most)');
     if (this.session?.channel.readyState !== 'open') return false;
     this.session.channel.send(text);
     return true;
   }
 
   // ---------------------------------------------------------------------------
-  // Messages du serveur
+  // Server messages
   // ---------------------------------------------------------------------------
 
   private enqueue(task: () => Promise<void> | void): void {
@@ -216,7 +216,7 @@ export class FomaRtcGroupClient {
       .then(() => (this.stopped ? undefined : task()))
       .catch((e) => {
         this.report('client_error', e instanceof Error ? e.message : String(e));
-        // Une négociation échouée laisse la session dans un état inconnu.
+        // A failed negotiation leaves the session in an unknown state.
         this.signaling.reconnect();
       });
   }
@@ -224,7 +224,7 @@ export class FomaRtcGroupClient {
   private async handle(event: string, payload: Record<string, unknown>): Promise<void> {
     switch (event) {
       case 'peer_joined':
-        // Celui qui arrive ne connaît pas encore les présents.
+        // The newcomer does not know yet who is present.
         this.signaling.send('peer_announce', {});
         this.seen(payload.participant_id as string);
         return;
@@ -288,7 +288,7 @@ export class FomaRtcGroupClient {
 
   private unconfirmed = new Set<string>();
 
-  /** Après une coupure : ceux qui ne se manifestent plus sont partis entre-temps. */
+  /** After an outage: those who do not show up again left in the meantime. */
   private checkPresence(): void {
     clearTimeout(this.presence);
     this.unconfirmed = new Set(this.participants);
@@ -296,7 +296,7 @@ export class FomaRtcGroupClient {
   }
 
   // ---------------------------------------------------------------------------
-  // Connexions média
+  // Media connections
   // ---------------------------------------------------------------------------
 
   private openSession(): void {
@@ -315,7 +315,7 @@ export class FomaRtcGroupClient {
     const session: Session = {
       publisher,
       subscriber: connect('subscriber'),
-      // Présent même sans micro ni caméra : la connexion d'envoi existe donc toujours.
+      // Present even without microphone or camera, so the sending connection always exists.
       channel: publisher.createDataChannel('fomartc'),
       sent: new Map(),
       offering: false,
@@ -333,7 +333,7 @@ export class FomaRtcGroupClient {
     if (this.session !== session) return;
     if (pc.connectionState === 'failed') this.signaling.reconnect();
     else if (pc.connectionState === 'disconnected') {
-      // Souvent passager en mobile : on laisse une chance avant de tout reprendre.
+      // Often brief on mobile: allow some time before starting over.
       this.expect(session, DISCONNECT_GRACE_MS, () => pc.connectionState === 'connected');
     } else if (pc === session.publisher && pc.connectionState === 'connected') {
       this.signaling.healthy();
@@ -341,7 +341,7 @@ export class FomaRtcGroupClient {
     }
   }
 
-  /** Reprend la connexion si `done` n'est pas vrai à temps. */
+  /** Restarts the connection if `done` is not true in time. */
   private expect(session: Session, delay: number, done: () => boolean): void {
     const timer = setTimeout(() => {
       session.timers.delete(timer);
@@ -361,14 +361,14 @@ export class FomaRtcGroupClient {
     this.config.onActiveSpeakers?.([]);
   }
 
-  /** Publie les pistes locales qui ne le sont pas encore. */
+  /** Publishes the local tracks that are not published yet. */
   private async publishLocal(): Promise<void> {
     const session = this.session;
     if (!session) return;
     for (const [source, track] of this.local) {
       const existing = session.sent.get(source);
       if (existing) {
-        // Ligne déjà négociée (second partage d'écran) : seule la piste change.
+        // Line already negotiated (second screen share): only the track changes.
         if (existing.sender.track === track) continue;
         await existing.sender.replaceTrack(track);
         if (existing.mid) this.sendTrackState(source, 'active');
@@ -389,7 +389,7 @@ export class FomaRtcGroupClient {
     if (source === 'screen') return [{ maxBitrate: 1_500_000 }];
     if (source !== 'camera') return [{}];
     if (this.config.networkProfile === 'low') return [{ maxBitrate: Math.min(max, 200_000) }];
-    // Deux tailles envoyées : le serveur choisit la bonne pour chaque destinataire.
+    // Two sizes sent: the server picks the right one for each receiver.
     return [
       { rid: 'q', scaleResolutionDownBy: 2, maxBitrate: Math.min(max / 3, 200_000) },
       { rid: 'f', maxBitrate: max },
@@ -405,7 +405,7 @@ export class FomaRtcGroupClient {
     await pc.setLocalDescription({ type: 'offer', sdp });
     if (this.session !== session) return;
     const tracks = [...session.sent].map(([source, t]) => ({ mid: t.mid, source }));
-    // Avant l'offre : une piste coupée ne doit pas être entendue, même un instant.
+    // Before the offer: a muted track must not be heard, not even for a moment.
     for (const source of session.sent.keys()) {
       if (this.muted.has(source)) this.sendTrackState(source, 'muted');
     }
@@ -419,7 +419,7 @@ export class FomaRtcGroupClient {
     if (mid) this.signaling.send('sfu_track_state', { mid, state });
   }
 
-  /** `infos` est la liste complète des pistes reçues. */
+  /** `infos` is the full list of received tracks. */
   private updateTracks(session: Session, infos: TrackInfo[]): void {
     const lines = new Map(session.subscriber.getTransceivers().map((t) => [t.mid, t.receiver.track]));
     const wanted = new Map(infos.map((i) => [i.track_id, i]));
@@ -436,7 +436,7 @@ export class FomaRtcGroupClient {
         }
         continue;
       }
-      // Ligne pas encore négociée : l'offre suivante l'apportera, avec la même liste.
+      // Line not negotiated yet: the next offer will bring it, with the same list.
       const track = info.mid === null ? undefined : lines.get(info.mid);
       if (!track) continue;
       this.seen(info.participant_id);
@@ -459,7 +459,7 @@ export class FomaRtcGroupClient {
   }
 
   // ---------------------------------------------------------------------------
-  // Capture, réseau, fin d'appel
+  // Capture, network, end of call
   // ---------------------------------------------------------------------------
 
   private async capture(): Promise<void> {
@@ -516,8 +516,8 @@ export class FomaRtcGroupClient {
   private readonly onOnline = () => this.signaling.reconnect(true);
 
   private readonly onNetworkChange = () => {
-    // Sur Android, « change » suit aussi les variations de débit : seul un changement
-    // d'interface (Wi-Fi ↔ cellulaire) compte.
+    // On Android, "change" also follows bitrate variations: only an interface
+    // change (Wi-Fi ↔ cellular) counts.
     const type = this.network()?.type;
     if (type === this.networkType) return;
     this.networkType = type;
