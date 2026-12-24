@@ -1,28 +1,28 @@
-/** Médias autorisés dans le salon, fixés par le projet et appliqués par le serveur. */
+/** Media allowed in the room, set by the project and enforced by the server. */
 export type MediaProfile = 'audio_video' | 'audio_only' | 'video_only';
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
-/** Réponse de `POST /api/rooms/:roomId/join` (API gateway). */
+/** Response of `POST /api/rooms/:roomId/join` (API gateway). */
 export interface JoinRoomSession {
   participant_id: string;
   signaling_token: string;
   ice_servers: RTCIceServer[];
-  /** `video_sfu` : appel de groupe (FomaRtcGroupClient). Sinon appel direct (FomaRtcClient). */
+  /** `video_sfu`: group call (FomaRtcGroupClient). Otherwise direct call (FomaRtcClient). */
   mode?: string;
   media?: MediaProfile;
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/** Échoue si `task` dure trop : une requête figée en 3G bloquerait sinon la reconnexion. */
+/** Fails if `task` takes too long: a request stuck on 3G would otherwise block reconnection. */
 export function withTimeout<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  // AbortController plutôt que AbortSignal.timeout(), absent d'iOS 15.
+  // AbortController rather than AbortSignal.timeout(), which iOS 15 lacks.
   const controller = new AbortController();
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       controller.abort();
-      reject(new Error('Délai dépassé'));
+      reject(new Error('Timed out'));
     }, REQUEST_TIMEOUT_MS);
     task(controller.signal)
       .then(resolve, reject)
@@ -31,9 +31,9 @@ export function withTimeout<T>(task: (signal: AbortSignal) => Promise<T>): Promi
 }
 
 /**
- * Demande à l'API un jeton de signalisation et des identifiants TURN.
- * En production, appelez plutôt cet endpoint depuis VOTRE serveur (la clé API ne doit
- * jamais être livrée au navigateur), puis transmettez la réponse au client.
+ * Asks the API for a signaling token and TURN credentials.
+ * In production, call this endpoint from YOUR server instead (the API key must
+ * never be shipped to the browser), then pass the response to the client.
  */
 export async function joinRoomSession(
   apiBaseUrl: string,
@@ -49,7 +49,7 @@ export async function joinRoomSession(
       signal,
     });
     if (!res.ok) {
-      throw new Error(`Échec de l'accès au salon (${res.status})`);
+      throw new Error(`Could not join the room (${res.status})`);
     }
     return (await res.json()) as JoinRoomSession;
   });

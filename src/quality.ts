@@ -1,19 +1,19 @@
 /**
- * Adaptation de la qualité vidéo au réseau (3G/4G instables).
+ * Adapts video quality to the network (unstable 3G/4G).
  *
- * Logique pure, sans API navigateur, pour pouvoir la tester isolément :
- * on lui donne un échantillon de statistiques toutes les ~2 s, elle renvoie le niveau
- * de qualité à appliquer. Descente rapide (2 mauvais échantillons), remontée prudente
- * (5 bons échantillons), et sondage périodique depuis le mode audio seul.
+ * Pure logic, no browser API, so it can be tested in isolation:
+ * give it a statistics sample every ~2 s and it returns the quality
+ * level to apply. Fast way down (2 bad samples), careful way up
+ * (5 good samples), and periodic probing from audio-only mode.
  */
 
 export type QualityLevelName = 'good' | 'reduced' | 'low' | 'audio-only';
 
 export interface QualityLevel {
   name: QualityLevelName;
-  /** Débit vidéo maximal (kbit/s) ; 0 = vidéo coupée. */
+  /** Maximum video bitrate (kbit/s); 0 = video off. */
   maxKbps: number;
-  /** Division de la résolution de capture (1 = pleine, 2 = moitié...). */
+  /** Capture resolution divisor (1 = full, 2 = half...). */
   scaleDown: number;
   videoActive: boolean;
 }
@@ -28,15 +28,15 @@ export function buildLevels(maxVideoKbps: number): QualityLevel[] {
 }
 
 export interface QualitySample {
-  /** Estimation du débit montant disponible (bit/s), si le navigateur la fournit. */
+  /** Estimated available uplink bitrate (bit/s), if the browser provides it. */
   availableOutgoingBps?: number;
-  /** Débit vidéo réellement envoyé (bit/s). */
+  /** Video bitrate actually sent (bit/s). */
   sendBps?: number;
-  /** Perte côté destinataire (0..1), d'après les rapports RTCP. */
+  /** Loss on the receiver side (0..1), from RTCP reports. */
   lossFraction?: number;
-  /** Aller-retour en secondes. */
+  /** Round trip in seconds. */
   rttSeconds?: number;
-  /** Horodatage de l'échantillon (ms). */
+  /** Sample timestamp (ms). */
   now: number;
 }
 
@@ -44,13 +44,13 @@ export interface QualityState {
   level: number;
   badCount: number;
   goodCount: number;
-  /** Échantillons à ignorer juste après un changement (le temps que le débit se stabilise). */
+  /** Samples to ignore right after a change (while the bitrate settles). */
   settle: number;
-  /** Depuis quand on est en audio seul (ms), pour sonder périodiquement. */
+  /** Since when we have been audio only (ms), for periodic probing. */
   audioOnlySince: number;
-  /** Attente avant le prochain essai de retour à la vidéo (ms), doublée à chaque échec. */
+  /** Wait before the next attempt to bring video back (ms), doubled on each failure. */
   probeDelayMs: number;
-  /** Vrai pendant un essai de retour à la vidéo depuis l'audio seul. */
+  /** True during an attempt to bring video back from audio only. */
   probing: boolean;
 }
 
@@ -61,7 +61,7 @@ export const RTT_GOOD = 0.5;
 const BAD_SAMPLES = 2;
 const GOOD_SAMPLES = 5;
 const SETTLE_SAMPLES = 2;
-/** Au démarrage, l'estimation de débit du navigateur monte en quelques secondes : on attend. */
+/** At startup, the browser's bitrate estimate takes a few seconds to ramp up: wait. */
 const STARTUP_SETTLE_SAMPLES = 4;
 const PROBE_MIN_MS = 20_000;
 const PROBE_MAX_MS = 120_000;
@@ -79,8 +79,8 @@ export function initialState(level: number): QualityState {
 }
 
 /**
- * Calcule le prochain état. `minLevel` borne la meilleure qualité autorisée
- * (ex. profil « low » : jamais au-dessus de « reduced »).
+ * Computes the next state. `minLevel` caps the best quality allowed
+ * (e.g. "low" profile: never above "reduced").
  */
 export function nextQuality(
   state: QualityState,
@@ -92,7 +92,7 @@ export function nextQuality(
   const audioOnly = levels.length - 1;
   const current = levels[s.level];
 
-  // Audio seul : on retente la vidéo au plus bas niveau après un délai croissant.
+  // Audio only: retry video at the lowest level after a growing delay.
   if (s.level === audioOnly) {
     if (sample.now - s.audioOnlySince >= s.probeDelayMs) {
       return { ...s, level: audioOnly - 1, probing: true, settle: SETTLE_SAMPLES, badCount: 0, goodCount: 0 };
@@ -109,9 +109,9 @@ export function nextQuality(
   const rtt = sample.rttSeconds ?? 0;
   const avail = sample.availableOutgoingBps;
 
-  // Le manque de débit ne compte que si l'on est réellement limité par le réseau
-  // (débit envoyé proche de l'estimation). Une image fixe envoie peu : l'estimation
-  // reste basse sans que le réseau soit en cause.
+  // Low bitrate only counts when we are really limited by the network
+  // (bitrate sent close to the estimate). A still image sends little: the estimate
+  // stays low although the network is not to blame.
   const networkLimited =
     avail !== undefined && (sample.sendBps === undefined || sample.sendBps >= avail * 0.6);
   const bad =
@@ -140,7 +140,7 @@ export function nextQuality(
       goodCount: 0,
       settle: SETTLE_SAMPLES,
       audioOnlySince: down === audioOnly ? sample.now : s.audioOnlySince,
-      // Un essai raté depuis l'audio seul double l'attente avant le suivant.
+      // A failed attempt from audio only doubles the wait before the next one.
       probeDelayMs: failedProbe ? Math.min(s.probeDelayMs * 2, PROBE_MAX_MS) : s.probeDelayMs,
       probing: false,
     };
@@ -158,18 +158,18 @@ export function nextQuality(
     };
   }
 
-  // Un essai qui tient (pas de dégradation) n'est plus considéré comme un essai.
+  // An attempt that holds (no degradation) is no longer treated as an attempt.
   if (s.probing && !bad && s.goodCount > 0) s.probing = false;
   return s;
 }
 
 /**
- * Ajoute à la ligne Opus `useinbandfec=1` (correction d'erreurs intégrée : l'audio
- * survit aux pertes de paquets) et, si demandé, `usedtx=1` (n'envoie presque rien
- * pendant les silences : économise la bande passante en 3G).
+ * Adds `useinbandfec=1` to the Opus line (built-in error correction: audio
+ * survives packet loss) and, if requested, `usedtx=1` (sends almost nothing
+ * during silences: saves bandwidth on 3G).
  */
 export function tuneOpusSdp(sdp: string, dtx: boolean): string {
-  // Ligne rtpmap complète (ex. « a=rtpmap:111 opus/48000/2 »), pour insérer fmtp juste après.
+  // Full rtpmap line (e.g. "a=rtpmap:111 opus/48000/2"), to insert fmtp right after it.
   const match = sdp.match(/^a=rtpmap:(\d+) opus\/48000[^\r\n]*/im);
   if (!match) return sdp;
   const pt = match[1];

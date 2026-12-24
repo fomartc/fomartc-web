@@ -1,11 +1,11 @@
-# FomaRTC — SDK web
+# FomaRTC Web SDK
 
 [![CI](https://github.com/fomartc/fomartc-web/actions/workflows/ci.yml/badge.svg)](https://github.com/fomartc/fomartc-web/actions/workflows/ci.yml)
 
-Appels audio et vidéo dans le navigateur, à deux ou en groupe, avec partage d'écran et messages. Conçu pour les réseaux mobiles instables : reconnexion automatique, vidéo adaptée au débit, son préservé en dernier recours.
+One-to-one and group audio and video calls in the browser, with screen sharing and messages. Built for unstable mobile networks: automatic reconnection, video adapted to the available bitrate, audio kept as a last resort.
 
-- TypeScript, aucune dépendance à l'exécution.
-- Licence MIT.
+- TypeScript, no runtime dependencies.
+- MIT license.
 
 ## Installation
 
@@ -13,34 +13,34 @@ Appels audio et vidéo dans le navigateur, à deux ou en groupe, avec partage d'
 npm install github:fomartc/fomartc-web
 ```
 
-## Principe
+## How it works
 
-1. **Votre serveur** demande un accès au salon avec la clé API du projet : `POST /api/rooms/:roomId/join`.
-2. Il transmet la réponse au navigateur.
-3. Le SDK se connecte avec cette réponse.
+1. **Your server** requests access to the room with the project's API key: `POST /api/rooms/:roomId/join`.
+2. It passes the response to the browser.
+3. The SDK connects with that response.
 
 > [!IMPORTANT]
-> Ne mettez jamais la clé API dans le navigateur : elle donne accès à tout le projet.
+> Never put the API key in the browser: it gives access to the whole project.
 
-La réponse indique le type de salon : `mode: "video_sfu"` pour un appel de groupe (`FomaRtcGroupClient`), sinon un appel direct à deux (`FomaRtcClient`).
+The response gives the room type: `mode: "video_sfu"` for a group call (`FomaRtcGroupClient`), otherwise a direct one-to-one call (`FomaRtcClient`).
 
-## Appel de groupe
+## Group call
 
 ```ts
 import { FomaRtcGroupClient } from '@fomartc/web';
 
-// `getSession` appelle VOTRE serveur, qui appelle l'API FomaRTC.
-const session = await getSession('reunion-42');
+// `getSession` calls YOUR server, which calls the FomaRTC API.
+const session = await getSession('meeting-42');
 
 const call = new FomaRtcGroupClient({
   signalingUrl: 'wss://rtc.example.com/socket/websocket',
-  roomId: 'reunion-42',
+  roomId: 'meeting-42',
   participantId: session.participant_id,
   token: session.signaling_token,
   iceServers: session.ice_servers,
   media: session.media,
   refreshSession: async () => {
-    const fresh = await getSession('reunion-42');
+    const fresh = await getSession('meeting-42');
     return { token: fresh.signaling_token, iceServers: fresh.ice_servers };
   },
   onLocalStream: (stream) => (localVideo.srcObject = stream),
@@ -59,59 +59,59 @@ const call = new FomaRtcGroupClient({
 await call.start();
 ```
 
-`refreshSession` est fortement conseillé : le jeton et les identifiants TURN expirent, et une reconnexion tardive échouerait sans lui. Il doit renvoyer un jeton pour le **même** `participant_id`.
+`refreshSession` is strongly recommended: the token and TURN credentials expire, and a late reconnection would fail without it. It must return a token for the **same** `participant_id`.
 
-### Méthodes
+### Methods
 
-| Méthode | Effet |
+| Method | Effect |
 | --- | --- |
-| `start()` | Demande micro et caméra, puis rejoint le salon |
-| `hangup()` | Quitte l'appel et libère micro et caméra |
-| `setMuted(source, muted)` | Coupe ou rétablit `microphone`, `camera`, `screen` ou `screen_audio` |
-| `startScreenShare()` / `stopScreenShare()` | Partage l'écran **en plus** de la caméra. À appeler depuis un clic |
-| `setTrackQuality(trackId, quality)` | Plafonne une vidéo reçue : `off`, `low`, `medium`, `high`. Utile pour les vignettes |
-| `sendMessage(topic, data, to?)` | Message à tous, ou à un seul participant. `false` si la connexion n'est pas prête |
+| `start()` | Asks for microphone and camera, then joins the room |
+| `hangup()` | Leaves the call and releases microphone and camera |
+| `setMuted(source, muted)` | Mutes or unmutes `microphone`, `camera`, `screen` or `screen_audio` |
+| `startScreenShare()` / `stopScreenShare()` | Shares the screen **in addition to** the camera. Call it from a click |
+| `setTrackQuality(trackId, quality)` | Caps a received video: `off`, `low`, `medium`, `high`. Useful for thumbnails |
+| `sendMessage(topic, data, to?)` | Sends a message to everyone, or to one participant. `false` if the connection is not ready |
 
-Messages : 16 Kio au plus, 50 par seconde. Ils ne sont pas conservés : un participant absent ou trop lent peut en manquer.
+Messages: 16 KiB at most, 50 per second. They are not stored: a participant who is away or too slow can miss some.
 
-### Événements
+### Events
 
-| Rappel | Quand |
+| Callback | When |
 | --- | --- |
 | `onConnectionStateChange` | `connecting`, `connected`, `reconnecting`, `disconnected` |
-| `onParticipantJoined` / `onParticipantLeft` | Arrivée ou départ |
-| `onTrackAdded` / `onTrackRemoved` / `onTrackMuted` | Une piste reçue apparaît, disparaît, est coupée ou rétablie |
-| `onTrackQuality` | Le serveur a changé la qualité reçue ; `paused` = vidéo coupée, son gardé |
-| `onActiveSpeakers` | Liste de ceux qui parlent, du plus fort au moins fort |
+| `onParticipantJoined` / `onParticipantLeft` | Someone joins or leaves |
+| `onTrackAdded` / `onTrackRemoved` / `onTrackMuted` | A received track appears, disappears, is muted or unmuted |
+| `onTrackQuality` | The server changed the received quality; `paused` = video off, audio kept |
+| `onActiveSpeakers` | List of who is speaking, loudest first |
 | `onMessage` | `{ from, topic, data }` |
-| `onScreenShareStopped` | Partage terminé, y compris depuis la barre du navigateur |
-| `onError` | Erreur avec un code stable `reason` (ci-dessous) |
+| `onScreenShareStopped` | Screen sharing ended, including from the browser bar |
+| `onError` | Error with a stable `reason` code (below) |
 
-Après une coupure, les pistes reçues sont retirées puis ajoutées de nouveau : gérez l'affichage dans `onTrackAdded` et `onTrackRemoved`, sans garder de référence ailleurs.
+After an outage, received tracks are removed and then added again: handle the display in `onTrackAdded` and `onTrackRemoved`, and keep no reference elsewhere.
 
-### Codes d'erreur
+### Error codes
 
-| `reason` | Sens | Suite |
+| `reason` | Meaning | What happens |
 | --- | --- | --- |
-| `sfu_unavailable`, `timeout`, `internal_error`, `not_joined` | Serveur média injoignable ou session perdue | Reconnexion automatique |
-| `client_error` | Négociation échouée dans le navigateur | Reconnexion automatique |
-| `media_forbidden` | Média non autorisé par le projet ou la licence (détail : la source) | L'appel continue sans ce média |
-| `too_many_requests`, `message_too_large`, `invalid_message`, `invalid_request` | Message refusé | L'appel continue |
-| `room_full`, `sfu_full` | Plus de place | Appel terminé |
-| `wrong_mode` | Salon d'appel direct : utilisez `FomaRtcClient` | Appel terminé |
-| `replaced` | Le même `participant_id` s'est connecté ailleurs | Appel terminé |
-| Autre, ex. `token_not_valid_for_room` | Accès au salon refusé | Appel terminé |
+| `sfu_unavailable`, `timeout`, `internal_error`, `not_joined` | Media server unreachable or session lost | Automatic reconnection |
+| `client_error` | Negotiation failed in the browser | Automatic reconnection |
+| `media_forbidden` | Media not allowed by the project or the license (detail: the source) | The call goes on without that media |
+| `too_many_requests`, `message_too_large`, `invalid_message`, `invalid_request` | Message rejected | The call goes on |
+| `room_full`, `sfu_full` | No room left | Call ended |
+| `wrong_mode` | Direct call room: use `FomaRtcClient` | Call ended |
+| `replaced` | The same `participant_id` connected elsewhere | Call ended |
+| Other, e.g. `token_not_valid_for_room` | Room access denied | Call ended |
 
-## Appel direct à deux
+## Direct one-to-one call
 
-Le média passe directement entre les deux navigateurs, ou par le relais TURN si besoin.
+Media flows directly between the two browsers, or through the TURN relay if needed.
 
 ```ts
 import { FomaRtcClient } from '@fomartc/web';
 
 const call = new FomaRtcClient({
   signalingUrl: 'wss://rtc.example.com/socket/websocket',
-  roomId: 'appel-7',
+  roomId: 'call-7',
   participantId: session.participant_id,
   token: session.signaling_token,
   iceServers: session.ice_servers,
@@ -125,17 +125,17 @@ const call = new FomaRtcClient({
 await call.start();
 ```
 
-`onNetworkQuality` donne toutes les 2 secondes le débit, les pertes et le niveau vidéo (`good`, `reduced`, `low`, `audio-only`). `setNetworkProfile('low')` active l'économie de données pendant l'appel.
+Every 2 seconds, `onNetworkQuality` reports the bitrate, the loss and the video level (`good`, `reduced`, `low`, `audio-only`). `setNetworkProfile('low')` turns on data saving during the call.
 
-## Développement
+## Development
 
 ```bash
 npm ci
 npm test
 ```
 
-La page doit être servie en HTTPS (ou depuis `localhost`) : sinon le navigateur refuse micro et caméra.
+The page must be served over HTTPS (or from `localhost`): otherwise the browser denies microphone and camera.
 
-## Licence
+## License
 
 [MIT](LICENSE)
